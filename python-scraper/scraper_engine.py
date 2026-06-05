@@ -912,13 +912,21 @@ async def main_loop(iterations: int = 5, max_queries: int = 500):
                         continue
                     all_tasks.append((query, src))
 
-            logger.info(f"  Running {len(all_tasks)} query×source combinations in parallel...")
+            logger.info(f"  Running {len(all_tasks)} query×source combinations in parallel (batched)...")
 
             async def run_task(query, src):
                 return query, *await run_source(src, query, client, sem)
 
-            task_coros = [run_task(q, s) for q, s in all_tasks]
-            results = await asyncio.gather(*task_coros, return_exceptions=True)
+            # Batch tasks to avoid memory issues on Colab/limited environments
+            BATCH_SIZE = 100
+            results = []
+            for i in range(0, len(all_tasks), BATCH_SIZE):
+                batch = all_tasks[i:i+BATCH_SIZE]
+                batch_coros = [run_task(q, s) for q, s in batch]
+                batch_results = await asyncio.gather(*batch_coros, return_exceptions=True)
+                results.extend(batch_results)
+                if len(all_tasks) > BATCH_SIZE:
+                    logger.info(f"    Batch {i//BATCH_SIZE + 1}/{(len(all_tasks)+BATCH_SIZE-1)//BATCH_SIZE} done ({len(results)}/{len(all_tasks)} tasks)")
 
             # Group results by query
             query_results = {}
