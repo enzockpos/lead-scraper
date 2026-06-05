@@ -1,6 +1,8 @@
 name: Scrape Leads (10K Workers)
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: '0 * * * *'
   workflow_dispatch:
@@ -45,12 +47,12 @@ jobs:
       - name: Run scraper
         id: scrape
         env:
-          GROQ_API_KEY: ${{ env.GROQ_API_KEY }}
-          OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
-          GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
-          FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
-          TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
-          TOTAL_WORKERS: '${{ inputs.batches || '40' }}'
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          TOTAL_WORKERS: ${{ inputs.batches || '40' }}
         run: |
           cd python-scraper
           WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
@@ -73,7 +75,7 @@ jobs:
   # Batch 2-40: each spawns 256 more workers
   batch:
     needs: scrape
-    if: ${{ (inputs.batches || '40') > 1 }}
+    if: ${{ (inputs.batches || 40) > 1 }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -94,12 +96,12 @@ jobs:
 
       - name: Run batch workers
         env:
-          GROQ_API_KEY: ${{ env.GROQ_API_KEY }}
-          OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
-          GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
-          FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
-          TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
-          SCRAPER_PATS: ${{ env.SCRAPER_PATS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          SCRAPER_PATS: ${{ secrets.SCRAPER_PATS }}
           TOTAL_WORKERS: '40'
         run: |
           cd python-scraper
