@@ -1,0 +1,130 @@
+name: Scrape Leads
+
+on:
+  schedule:
+    - cron: '0 * * * *'  # Every hour
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: 'Iterations per worker'
+        required: true
+        default: '3'
+      max_queries:
+        description: 'Max queries per iteration'
+        required: true
+        default: '500'
+
+env:
+  TOTAL_WORKERS: 1000
+  GITHUB_PATS: ${{ secrets.GITHUB_PATS }}
+  OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+  GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  OPENCLAW_URL: ${{ secrets.OPENCLAW_URL }}
+  OPENCLAW_API_KEY: ${{ secrets.OPENCLAW_API_KEY }}
+  OPENCLAW_AGENT: ${{ secrets.OPENCLAW_AGENT }}
+  FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+  TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        worker: ${{ range(1, 1001) }}
+      fail-fast: false
+      max-parallel: 100
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install deps
+        run: pip install httpx beautifulsoup4
+
+      - name: Run scraper
+        id: scrape
+        env:
+          GROQ_API_KEY: ${{ env.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
+          OPENCLAW_URL: ${{ env.OPENCLAW_URL }}
+          OPENCLAW_API_KEY: ${{ env.OPENCLAW_API_KEY }}
+          OPENCLAW_AGENT: ${{ env.OPENCLAW_AGENT }}
+          FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
+        run: |
+          cd python-scraper
+          WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
+          IFS=',' read -ra PATS <<< "$GITHUB_PATS"
+          IDX=$(( (${{ matrix.worker }} - 1) % ${#PATS[@]} ))
+          MY_PAT="${PATS[$IDX]}"
+          python worker.py --id "$WORKER_ID" --iterations ${{ inputs.iterations || '3' }} --pat "$MY_PAT" --queries 500
+
+      - name: Upload lead files
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-w${{ matrix.worker }}
+          path: python-scraper/leads_output/*.json
+          retention-days: 1
+
+  merge:
+    if: always()
+    needs: scrape
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Merge & deduplicate (multi-key)
+        run: |
+          python -c "
+          import json, glob, hashlib
+
+          leads_by_email = {}
+          leads_by_phone = {}
+          leads_by_company = {}
+          total_files = 0
+          total_raw = 0
+
+          for f in glob.glob('artifacts/**/*.json', recursive=True):
+              try:
+                  data = json.load(open(f))
+                  if isinstance(data, list):
+                      total_files += 1
+                      total_raw += len(data)
+                      for lead in data:
+                          email = (lead.get('email') or '').strip().lower()
+                          phone = (lead.get('phone') or '').strip()
+                          company = (lead.get('company') or '').strip().lower()
+                          lid = hashlib.md5(f'{email}|{phone}|{lead.get(\"name\",\"\")}|{company}'.encode()).hexdigest()
+
+                          if email and email not in leads_by_email:
+                              leads_by_email[email] = lead
+                          elif not email and phone and phone not in leads_by_phone:
+                              leads_by_phone[phone] = lead
+                          elif not email and not phone and company and company not in leads_by_company:
+                              leads_by_company[company] = lead
+              except: pass
+
+          all_leads = list(leads_by_email.values()) + list(leads_by_phone.values()) + list(leads_by_company.values())
+
+          json.dump(all_leads, open('merged.json', 'w'), indent=2, ensure_ascii=False)
+          print(f'Files: {total_files}, Raw: {total_raw}, Unique: {len(all_leads)}')
+          print(f'  By email: {len(leads_by_email)}')
+          print(f'  By phone: {len(leads_by_phone)}')
+          print(f'  By company: {len(leads_by_company)}')
+          "
+
+      - name: Upload merged
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-merged-${{ github.run_id }}
+          path: merged.json

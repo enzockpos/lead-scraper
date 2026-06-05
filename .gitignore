@@ -1,0 +1,68 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+*.egg
+
+# Scraper output
+leads_output/
+scraper_memory/
+*.db
+*.db-shm
+*.db-wal
+*.err
+*.pkl
+*.html
+api_leads_log.txt
+extraction_log.txt
+free_leads_log.txt
+gmaps_err.txt
+gmaps_out.txt
+login_*.txt
+linkedin_public_*.txt
+mega_million_log.txt
+mega_pipeline_log.txt
+multi_platform_log.txt
+optimized_log.txt
+test_quick_output*.txt
+test_v2_*.txt
+
+# Debug/test files
+debug_*.py
+test_*.py
+check_*.py
+benchmark_*.py
+analyze_*.py
