@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the production scrape.yml workflow file."""
+"""Generate the production scrape.yml workflow file for 255 workers."""
 import json
 import os
 
@@ -10,14 +10,12 @@ workflow = '''name: Scrape Leads (255 Workers)
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       iterations:
         description: "Iterations per worker"
         required: true
-        default: "5"
+        default: "3"
 
 jobs:
   scrape:
@@ -53,7 +51,7 @@ jobs:
           IFS=',' read -ra PATS <<< "$SCRAPER_PATS"
           IDX=$(( (${{ matrix.worker }} - 1) % ${#PATS[@]} ))
           MY_PAT="${PATS[$IDX]}"
-          python worker.py --id "$WORKER_ID" --iterations ${{ inputs.iterations || '5' }} --pat "$MY_PAT" --queries 500
+          python worker.py --id "$WORKER_ID" --iterations ${{ inputs.iterations || '3' }} --pat "$MY_PAT" --queries 500
 
       - name: Upload lead files
         uses: actions/upload-artifact@v4
@@ -95,3 +93,5 @@ with open(out_path, 'w', newline='\n') as f:
     f.write(workflow)
 
 print(f'Written to {out_path}')
+print(f'Workers: 255')
+print(f'Queries per worker: 500')
