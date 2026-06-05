@@ -1,28 +1,24 @@
-name: Scrape Leads
+name: Scrape Leads (10K Workers)
 
 on:
   schedule:
-    - cron: '0 * * * *'  # Every hour
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       iterations:
         description: 'Iterations per worker'
         required: true
-        default: '3'
-      max_queries:
-        description: 'Max queries per iteration'
+        default: '5'
+      batches:
+        description: 'Number of batches (256 workers each, 40 batches = 10K workers)'
         required: true
-        default: '500'
+        default: '40'
 
 env:
-  TOTAL_WORKERS: 1000
   GITHUB_PATS: ${{ secrets.GITHUB_PATS }}
   OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
   GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-  OPENCLAW_URL: ${{ secrets.OPENCLAW_URL }}
-  OPENCLAW_API_KEY: ${{ secrets.OPENCLAW_API_KEY }}
-  OPENCLAW_AGENT: ${{ secrets.OPENCLAW_AGENT }}
   FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
   TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
 
@@ -31,9 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        worker: ${{ range(1, 1001) }}
+        worker: ${{ range(1, 257) }}
       fail-fast: false
-      max-parallel: 100
+      max-parallel: 256
 
     steps:
       - uses: actions/checkout@v4
@@ -52,18 +48,20 @@ jobs:
           GROQ_API_KEY: ${{ env.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
           GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
-          OPENCLAW_URL: ${{ env.OPENCLAW_URL }}
-          OPENCLAW_API_KEY: ${{ env.OPENCLAW_API_KEY }}
-          OPENCLAW_AGENT: ${{ env.OPENCLAW_AGENT }}
           FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
           TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
+          TOTAL_WORKERS: '${{ inputs.batches || '40' }}'
         run: |
           cd python-scraper
           WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
           IFS=',' read -ra PATS <<< "$GITHUB_PATS"
           IDX=$(( (${{ matrix.worker }} - 1) % ${#PATS[@]} ))
           MY_PAT="${PATS[$IDX]}"
-          python worker.py --id "$WORKER_ID" --iterations ${{ inputs.iterations || '3' }} --pat "$MY_PAT" --queries 500
+          python worker.py \
+            --id "$WORKER_ID" \
+            --iterations ${{ inputs.iterations || '5' }} \
+            --pat "$MY_PAT" \
+            --queries 500
 
       - name: Upload lead files
         uses: actions/upload-artifact@v4
@@ -72,9 +70,68 @@ jobs:
           path: python-scraper/leads_output/*.json
           retention-days: 1
 
+  # Batch 2-40: each spawns 256 more workers
+  batch:
+    needs: scrape
+    if: ${{ (inputs.batches || '40') > 1 }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        batch: ${{ range(2, 41) }}
+      fail-fast: false
+      max-parallel: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install deps
+        run: pip install httpx beautifulsoup4
+
+      - name: Run batch workers
+        env:
+          GROQ_API_KEY: ${{ env.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ env.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
+          FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
+          GITHUB_PATS: ${{ env.GITHUB_PATS }}
+          TOTAL_WORKERS: '40'
+        run: |
+          cd python-scraper
+          BATCH=${{ matrix.batch }}
+          IFS=',' read -ra PATS <<< "$GITHUB_PATS"
+          for W in $(seq 1 256); do
+            WORKER_NUM=$(( (BATCH - 1) * 256 + W ))
+            WORKER_ID="gh-${{ github.run_id }}-b${BATCH}-w${W}"
+            IDX=$(( (WORKER_NUM - 1) % ${#PATS[@]} ))
+            MY_PAT="${PATS[$IDX]}"
+            python worker.py \
+              --id "$WORKER_ID" \
+              --iterations ${{ inputs.iterations || '5' }} \
+              --pat "$MY_PAT" \
+              --queries 500 &
+            # Run 32 workers in parallel per batch
+            if (( W % 32 == 0 )); then
+              wait
+            fi
+          done
+          wait
+
+      - name: Upload batch leads
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-b${{ matrix.batch }}
+          path: python-scraper/leads_output/*.json
+          retention-days: 1
+
   merge:
     if: always()
-    needs: scrape
+    needs: [scrape, batch]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +140,7 @@ jobs:
         with:
           path: artifacts
 
-      - name: Merge & deduplicate (multi-key)
+      - name: Merge & deduplicate
         run: |
           python -c "
           import json, glob, hashlib
@@ -104,7 +161,6 @@ jobs:
                           email = (lead.get('email') or '').strip().lower()
                           phone = (lead.get('phone') or '').strip()
                           company = (lead.get('company') or '').strip().lower()
-                          lid = hashlib.md5(f'{email}|{phone}|{lead.get(\"name\",\"\")}|{company}'.encode()).hexdigest()
 
                           if email and email not in leads_by_email:
                               leads_by_email[email] = lead
@@ -121,6 +177,14 @@ jobs:
           print(f'  By email: {len(leads_by_email)}')
           print(f'  By phone: {len(leads_by_phone)}')
           print(f'  By company: {len(leads_by_company)}')
+
+          # Score breakdown
+          high = [l for l in all_leads if l.get('score', 0) >= 90]
+          med = [l for l in all_leads if 70 <= l.get('score', 0) < 90]
+          low = [l for l in all_leads if l.get('score', 0) < 70]
+          print(f'  Score 90+: {len(high)}')
+          print(f'  Score 70-89: {len(med)}')
+          print(f'  Score <70: {len(low)}')
           "
 
       - name: Upload merged

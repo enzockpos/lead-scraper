@@ -44,7 +44,18 @@ logger = None
 
 
 async def work_loop(worker_id: str, max_queries: int = 50, iterations: int = 3):
-    from scraper_engine import main_loop, memory
+    from scraper_engine import main_loop
+    from memory_store import MemoryStore
+
+    # Create worker-specific database to avoid conflicts in batch mode
+    worker_db_dir = os.path.join(OUTPUT_DIR, "worker_dbs")
+    os.makedirs(worker_db_dir, exist_ok=True)
+    worker_db = os.path.join(worker_db_dir, f"memory_{worker_id}.db")
+    worker_memory = MemoryStore(worker_db)
+
+    # Patch the memory store in scraper_engine
+    import scraper_engine
+    scraper_engine.memory = worker_memory
 
     logger.info(f"Worker [{worker_id}] starting: {iterations} iterations, {max_queries} queries each")
 
