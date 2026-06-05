@@ -9,13 +9,25 @@ on:
         description: 'Iterations per worker'
         required: true
         default: '5'
+      batches:
+        description: 'Number of batches'
+        required: true
+        default: '2'
+
+env:
+  SCRAPER_PATS: ${{ secrets.SCRAPER_PATS }}
+  OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+  GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+  TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
 
 jobs:
   scrape:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        worker: [1, 2]
+        worker: ${{ range(1, 4) }}
       fail-fast: false
 
     steps:
@@ -29,5 +41,24 @@ jobs:
       - name: Install deps
         run: pip install httpx beautifulsoup4
 
-      - name: Test
-        run: echo "Worker ${{ matrix.worker }} ready"
+      - name: Run scraper
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          TOTAL_WORKERS: ${{ inputs.batches || '40' }}
+        run: |
+          cd python-scraper
+          WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
+          echo "Worker: $WORKER_ID"
+          echo "Total: $TOTAL_WORKERS"
+          python worker.py --id "$WORKER_ID" --iterations ${{ inputs.iterations || '1' }} --queries 3
+
+      - name: Upload lead files
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-w${{ matrix.worker }}
+          path: python-scraper/leads_output/*.json
+          retention-days: 1
