@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        worker: ${{ range(1, 257) }}
+        worker: ${{ range(1, 256) }}
       fail-fast: false
       max-parallel: 256
 
