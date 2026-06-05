@@ -27,21 +27,21 @@ from memory_store import memory
 from base_source import Source, normalize_lead, score_lead, get_domain, extract_email_from_text, safe_get, rate_limiter, make_lead_id
 from global_sources import hermes
 
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leads_output")
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] %(levelname)s: %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
         logging.FileHandler(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "leads_output", "scraper.log"),
+            os.path.join(OUTPUT_DIR, "scraper.log"),
             mode="a", encoding="utf-8",
         ),
     ],
 )
 logger = logging.getLogger(__name__)
-
-OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leads_output")
-os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Hourly report tracking
 _last_hourly_report = time.time()
