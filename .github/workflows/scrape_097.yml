@@ -1,4 +1,4 @@
-name: Scrape Batch (1-255)
+name: Scrape #097 (255 workers)
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
         required: true
         default: "3"
   schedule:
-    - cron: '30 * * * *'
+    - cron: '36 1 * * *'
 
 jobs:
   scrape:
