@@ -15,7 +15,7 @@ on:
         default: '40'
 
 env:
-  GITHUB_PATS: ${{ secrets.GITHUB_PATS }}
+  SCRAPER_PATS: ${{ secrets.SCRAPER_PATS }}
   OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
   GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -54,7 +54,7 @@ jobs:
         run: |
           cd python-scraper
           WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
-          IFS=',' read -ra PATS <<< "$GITHUB_PATS"
+          IFS=',' read -ra PATS <<< "$SCRAPER_PATS"
           IDX=$(( (${{ matrix.worker }} - 1) % ${#PATS[@]} ))
           MY_PAT="${PATS[$IDX]}"
           python worker.py \
@@ -99,12 +99,12 @@ jobs:
           GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
           FOURSQUARE_API_KEY: ${{ env.FOURSQUARE_API_KEY }}
           TOMTOM_API_KEY: ${{ env.TOMTOM_API_KEY }}
-          GITHUB_PATS: ${{ env.GITHUB_PATS }}
+          SCRAPER_PATS: ${{ env.SCRAPER_PATS }}
           TOTAL_WORKERS: '40'
         run: |
           cd python-scraper
           BATCH=${{ matrix.batch }}
-          IFS=',' read -ra PATS <<< "$GITHUB_PATS"
+          IFS=',' read -ra PATS <<< "$SCRAPER_PATS"
           for W in $(seq 1 256); do
             WORKER_NUM=$(( (BATCH - 1) * 256 + W ))
             WORKER_ID="gh-${{ github.run_id }}-b${BATCH}-w${W}"
