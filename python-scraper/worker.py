@@ -63,7 +63,7 @@ async def work_loop(worker_id: str, max_queries: int = 50, iterations: int = 3):
         logger.info(f"[{worker_id}] Iteration {i+1}/{iterations}")
         try:
             await main_loop(iterations=1, max_queries=max_queries)
-            stats = memory.get_stats()
+            stats = worker_memory.get_stats()
             logger.info(f"[{worker_id}] Stats: {stats['leads_archived']} leads, {stats['unique_emails_seen']} emails")
         except Exception as e:
             logger.error(f"[{worker_id}] Iteration failed: {e}")
@@ -73,7 +73,7 @@ async def work_loop(worker_id: str, max_queries: int = 50, iterations: int = 3):
             logger.info(f"[{worker_id}] Waiting {wait}s before next iteration...")
             await asyncio.sleep(wait)
 
-    logger.info(f"[{worker_id}] Done. Total leads: {memory.get_stats()['leads_archived']}")
+    logger.info(f"[{worker_id}] Done. Total leads: {worker_memory.get_stats()['leads_archived']}")
 
 
 def run_standalone(worker_id: str, pats: List[str], queries: List[str], iterations: int):

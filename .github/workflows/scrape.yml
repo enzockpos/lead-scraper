@@ -1,22 +1,29 @@
-name: Scrape Leads
+name: Scrape Leads (10K Workers)
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       iterations:
         description: 'Iterations per worker'
         required: true
-        default: '1'
+        default: '5'
+      batches:
+        description: 'Number of batches (256 workers each, 40 batches = 10K workers)'
+        required: true
+        default: '40'
 
 jobs:
-  test:
+  scrape:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        worker: [1, 2]
+        worker: ${{ range(1, 257) }}
       fail-fast: false
+      max-parallel: 256
 
     steps:
       - uses: actions/checkout@v4
@@ -29,19 +36,93 @@ jobs:
       - name: Install deps
         run: pip install httpx beautifulsoup4
 
-      - name: Run test
+      - name: Run scraper
         env:
           SCRAPER_PATS: ${{ secrets.SCRAPER_PATS }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FOURSQUARE_API_KEY: ${{ secrets.FOURSQUARE_API_KEY }}
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          TOTAL_WORKERS: ${{ inputs.batches || '40' }}
         run: |
           cd python-scraper
-          python -c "print('Worker ${{ matrix.worker }} - GROQ set:', bool('${{ secrets.GROQ_API_KEY }}'))"
-          python worker.py --id "test-${{ matrix.worker }}" --iterations 1 --queries 2
+          WORKER_ID="gh-${{ github.run_id }}-w${{ matrix.worker }}"
+          IFS=',' read -ra PATS <<< "$SCRAPER_PATS"
+          IDX=$(( (${{ matrix.worker }} - 1) % ${#PATS[@]} ))
+          MY_PAT="${PATS[$IDX]}"
+          python worker.py \
+            --id "$WORKER_ID" \
+            --iterations ${{ inputs.iterations || '5' }} \
+            --pat "$MY_PAT" \
+            --queries 500
 
-      - name: Upload leads
+      - name: Upload lead files
         uses: actions/upload-artifact@v4
         with:
           name: leads-w${{ matrix.worker }}
           path: python-scraper/leads_output/*.json
           retention-days: 1
+
+  merge:
+    if: always()
+    needs: scrape
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Merge and deduplicate
+        run: |
+          python -c "
+          import json, glob
+
+          leads_by_email = {}
+          leads_by_phone = {}
+          leads_by_company = {}
+          total_files = 0
+          total_raw = 0
+
+          for f in glob.glob('artifacts/**/*.json', recursive=True):
+              try:
+                  data = json.load(open(f))
+                  if isinstance(data, list):
+                      total_files += 1
+                      total_raw += len(data)
+                      for lead in data:
+                          email = (lead.get('email') or '').strip().lower()
+                          phone = (lead.get('phone') or '').strip()
+                          company = (lead.get('company') or '').strip().lower()
+
+                          if email and email not in leads_by_email:
+                              leads_by_email[email] = lead
+                          elif not email and phone and phone not in leads_by_phone:
+                              leads_by_phone[phone] = lead
+                          elif not email and not phone and company and company not in leads_by_company:
+                              leads_by_company[company] = lead
+              except: pass
+
+          all_leads = list(leads_by_email.values()) + list(leads_by_phone.values()) + list(leads_by_company.values())
+
+          json.dump(all_leads, open('merged.json', 'w'), indent=2, ensure_ascii=False)
+          print(f'Files: {total_files}, Raw: {total_raw}, Unique: {len(all_leads)}')
+          print(f'  By email: {len(leads_by_email)}')
+          print(f'  By phone: {len(leads_by_phone)}')
+          print(f'  By company: {len(leads_by_company)}')
+
+          high = [l for l in all_leads if l.get('score', 0) >= 90]
+          med = [l for l in all_leads if 70 <= l.get('score', 0) < 90]
+          low = [l for l in all_leads if l.get('score', 0) < 70]
+          print(f'  Score 90+: {len(high)}')
+          print(f'  Score 70-89: {len(med)}')
+          print(f'  Score <70: {len(low)}')
+          "
+
+      - name: Upload merged
+        uses: actions/upload-artifact@v4
+        with:
+          name: leads-merged-${{ github.run_id }}
+          path: merged.json
